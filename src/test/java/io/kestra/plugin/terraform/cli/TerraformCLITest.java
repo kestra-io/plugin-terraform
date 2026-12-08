@@ -15,6 +15,7 @@ import io.kestra.core.utils.IdUtils;
 import io.kestra.core.utils.TestsUtils;
 import io.kestra.plugin.scripts.exec.scripts.models.DockerOptions;
 import io.kestra.plugin.scripts.exec.scripts.models.ScriptOutput;
+import io.kestra.plugin.scripts.runner.docker.Docker;
 
 import jakarta.inject.Inject;
 
@@ -102,5 +103,22 @@ class TerraformCLITest {
         TestsUtils.mockRunContext(runContextFactory, task, Map.of()).render(task.getEnv()).asMap(String.class, String.class);
 
         assertThat(task.toString(), not(containsString("super-secret-value")));
+    }
+
+    @Test
+    void tasksDifferingOnlyInInheritedEnvAreNotEqual() {
+        var id = IdUtils.create();
+        var taskRunner = Docker.instance();
+        assertThat(task(id, taskRunner, "us-east-1"), not(is(task(id, taskRunner, "eu-west-1"))));
+    }
+
+    private static TerraformCLI task(String id, Docker taskRunner, String region) {
+        return TerraformCLI.builder()
+            .id(id)
+            .type(TerraformCLI.class.getName())
+            .taskRunner(taskRunner)
+            .commands(Property.ofValue(List.of("terraform plan")))
+            .env(Property.ofValue(Map.of("TF_VAR_region", region)))
+            .build();
     }
 }
