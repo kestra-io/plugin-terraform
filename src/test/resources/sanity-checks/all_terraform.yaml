@@ -26,11 +26,13 @@ tasks:
     commands:
       - terraform validate -no-color > validate.txt
       - terraform plan -input=false -lock=false -no-color > plan.txt
+      - terraform apply -auto-approve -input=false -no-color
 
   - id: assert
     type: io.kestra.plugin.core.execution.Assert
     conditions:
       - "{{ outputs.terraform.exitCode == 0 }}"
+      - "{{ outputs.terraform.outputs.message == 'HELLO FROM KESTRA' }}"
       - "{{ outputs.terraform.outputFiles['validate.txt'] is not null }}"
       - "{{ outputs.terraform.outputFiles['plan.txt'] is not null }}"
       - "{{ read(outputs.terraform.outputFiles['validate.txt']) contains 'Success!' }}"
