@@ -194,11 +194,11 @@ public class TerraformCLI extends AbstractExecScript implements RunnableTask<Ter
             .withCommands(this.commands);
 
         if (rFetchOutputs) {
-            var beforeCommands = new ArrayList<String>();
-            beforeCommands.add(outputsScript());
-            beforeCommands.addAll(commandsWrapper.renderCommands(runContext, this.getBeforeCommands()));
+            var beforeCommandsWithOutputs = new ArrayList<String>();
+            beforeCommandsWithOutputs.add(outputsScript());
+            beforeCommandsWithOutputs.addAll(commandsWrapper.renderCommands(runContext, this.getBeforeCommands()));
             // ofValue is not rendered again: the script stays out of Pebble and the user's commands are rendered once
-            commandsWrapper = commandsWrapper.withBeforeCommands(Property.ofValue(beforeCommands));
+            commandsWrapper = commandsWrapper.withBeforeCommands(Property.ofValue(beforeCommandsWithOutputs));
         } else {
             commandsWrapper = commandsWrapper.withBeforeCommands(this.getBeforeCommands());
         }
