@@ -37,7 +37,7 @@ import lombok.experimental.SuperBuilder;
         Executes Terraform commands inside the task runner container. Defaults to the `hashicorp/terraform` image and assumes a remote state backend such as S3, GCS, or Terraform Cloud.
         The inherited `warningOnStdErr` and `runner` properties are ignored. The deprecated `docker` option only applies on Kestra 1.3, use `taskRunner`.
         After the commands succeed, the Terraform outputs are available as `{{ outputs.<task>.outputs.<name> }}`, with lists and maps kept typed. Sensitive outputs are replaced by `(sensitive value)` inside the container, their value never reaches the logs or the internal storage.
-        Outputs are read with `terraform output -json` from the working directory the commands ended in, so a plan-only run returns the last applied values. They are not exposed when the commands use `-chdir` or when a custom `interpreter` is set.
+        Outputs are read with `terraform output -json` from the working directory the commands ended in, so a plan-only run returns the last applied values. This reads the state once more, from the remote backend when one is configured. They are not exposed when the commands use `-chdir` or when a custom `interpreter` is set.
         """
 )
 @Plugin(
@@ -235,6 +235,7 @@ public class TerraformCLI extends AbstractExecScript implements RunnableTask<Ter
             title = "The Terraform outputs, by name",
             description = """
                 Values keep their Terraform type (string, number, boolean, list, map). Sensitive outputs are replaced by `(sensitive value)`.
+                Only outputs Terraform marks sensitive are redacted: declare a variable fed from `secret()` with `sensitive = true`, or mark the output `sensitive`, so its value is not stored in clear.
                 Empty if there is no Terraform state in the directory the commands ended in, if the commands use `-chdir`, or if a custom `interpreter` is set.
                 """
         )
