@@ -2,6 +2,7 @@ package io.kestra.plugin.terraform.cli;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,8 +37,7 @@ import lombok.experimental.SuperBuilder;
     description = """
         Executes Terraform commands inside the task runner container. Defaults to the `hashicorp/terraform` image and assumes a remote state backend such as S3, GCS, or Terraform Cloud.
         The inherited `warningOnStdErr` and `runner` properties are ignored. The deprecated `docker` option only applies on Kestra 1.3, use `taskRunner`.
-        After the commands succeed, the Terraform outputs are available as `{{ outputs.<task>.outputs.<name> }}`, with lists and maps kept typed. Sensitive outputs are replaced by `(sensitive value)` inside the container, their value never reaches the logs or the internal storage.
-        Outputs are read with `terraform output -json` from the working directory the commands ended in, so a plan-only run returns the last applied values. This reads the state once more, from the remote backend when one is configured. They are not exposed when the commands use `-chdir` or when a custom `interpreter` is set.
+        Set `fetchOutputs: true` to expose the Terraform outputs as `{{ outputs.<task>.outputs.<name> }}` after the commands succeed.
         """
 )
 @Plugin(
@@ -86,6 +86,7 @@ import lombok.experimental.SuperBuilder;
                 tasks:
                   - id: terraform
                     type: io.kestra.plugin.terraform.cli.TerraformCLI
+                    fetchOutputs: true
                     inputFiles:
                       main.tf: |
                         output "instance_count" {
@@ -133,7 +134,6 @@ import lombok.experimental.SuperBuilder;
 )
 public class TerraformCLI extends AbstractExecScript implements RunnableTask<TerraformCLI.Output> {
     private static final String DEFAULT_IMAGE = "hashicorp/terraform";
-    private static final List<String> DEFAULT_INTERPRETER = List.of("/bin/sh", "-c");
     private static final String OUTPUTS_SCRIPT = "outputs.sh";
     // Must match the key printed by outputs.sh
     private static final String OUTPUTS_KEY = "kestraTerraformOutputs";
@@ -174,22 +174,40 @@ public class TerraformCLI extends AbstractExecScript implements RunnableTask<Ter
     @PluginProperty(group = "execution")
     private Property<String> containerImage = Property.ofValue(DEFAULT_IMAGE);
 
+    @Schema(
+        title = "Expose the Terraform outputs as task outputs",
+        description = """
+            When `true`, the outputs are read with `terraform output -json` after the commands succeed and returned in `outputs`, with lists and maps kept typed. Sensitive outputs are replaced by `(sensitive value)` inside the container, their value never reaches the logs or the internal storage.
+            Outputs are read from the working directory the commands ended in, so a plan-only run returns the last applied values, and commands using `-chdir` return none. This reads the state once more, from the remote backend when one is configured. Needs a POSIX shell `interpreter`, as the default `/bin/sh -c`.
+            """
+    )
+    @Builder.Default
+    @PluginProperty(group = "main")
+    private Property<Boolean> fetchOutputs = Property.ofValue(false);
+
     @Override
     public Output run(RunContext runContext) throws Exception {
-        var rInterpreter = runContext.render(this.getInterpreter()).asList(String.class);
-        // outputs.sh is a shell script, commands for any other interpreter run unchanged
-        var shouldReadOutputs = DEFAULT_INTERPRETER.equals(rInterpreter);
-
-        var scriptOutput = this.commands(runContext)
-            .withInterpreter(shouldReadOutputs ? Property.ofValue(outputsInterpreter()) : this.getInterpreter())
-            .withBeforeCommands(this.getBeforeCommands())
+        var rFetchOutputs = runContext.render(this.fetchOutputs).as(Boolean.class).orElse(false);
+        var commandsWrapper = this.commands(runContext)
+            .withInterpreter(this.getInterpreter())
             .withBeforeCommandsWithOptions(true)
-            .withCommands(this.commands)
-            .run();
+            .withCommands(this.commands);
+
+        if (rFetchOutputs) {
+            var beforeCommands = new ArrayList<String>();
+            beforeCommands.add(outputsScript());
+            beforeCommands.addAll(commandsWrapper.renderCommands(runContext, this.getBeforeCommands()));
+            // ofValue is not rendered again: the script stays out of Pebble and the user's commands are rendered once
+            commandsWrapper = commandsWrapper.withBeforeCommands(Property.ofValue(beforeCommands));
+        } else {
+            commandsWrapper = commandsWrapper.withBeforeCommands(this.getBeforeCommands());
+        }
+
+        var scriptOutput = commandsWrapper.run();
 
         var vars = new HashMap<>(scriptOutput.getVars());
         var outputs = vars.remove(OUTPUTS_KEY);
-        if (shouldReadOutputs && outputs == null) {
+        if (rFetchOutputs && outputs == null) {
             runContext.logger().warn("Terraform outputs could not be read, `outputs` is empty. Add `terraform output` as the last command to see the error.");
         }
 
@@ -204,10 +222,9 @@ public class TerraformCLI extends AbstractExecScript implements RunnableTask<Ter
             .build();
     }
 
-    // The trailing /bin/sh is $0, the commands are appended after it as $1
-    private static List<String> outputsInterpreter() throws IOException {
+    private static String outputsScript() throws IOException {
         try (var script = TerraformCLI.class.getResourceAsStream(OUTPUTS_SCRIPT)) {
-            return List.of("/bin/sh", "-c", new String(script.readAllBytes(), StandardCharsets.UTF_8), "/bin/sh");
+            return new String(script.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 
@@ -236,7 +253,7 @@ public class TerraformCLI extends AbstractExecScript implements RunnableTask<Ter
             description = """
                 Values keep their Terraform type (string, number, boolean, list, map). Sensitive outputs are replaced by `(sensitive value)`.
                 Only outputs Terraform marks sensitive are redacted: declare a variable fed from `secret()` with `sensitive = true`, or mark the output `sensitive`, so its value is not stored in clear.
-                Empty if there is no Terraform state in the directory the commands ended in, if the commands use `-chdir`, or if a custom `interpreter` is set.
+                Empty unless `fetchOutputs` is `true`, or if there is no Terraform state in the directory the commands ended in.
                 """
         )
         @NotNull

@@ -1,4 +1,4 @@
-# Runs the commands given as $1, then prints the Terraform outputs as a Kestra output line.
+# Added before the user's commands: prints the Terraform outputs as a Kestra output line when the shell exits.
 # Sensitive values are redacted here because stdout ends up in logs. Any unexpected JSON layout is dropped.
 kestra_print_outputs() {
   set +e
@@ -24,6 +24,3 @@ kestra_print_outputs() {
   exit "$1"
 }
 trap 'kestra_print_outputs $?' EXIT
-kestra_commands=$1
-shift
-eval "$kestra_commands"

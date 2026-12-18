@@ -14,7 +14,7 @@ Terraform credentials are passed via environment variables in the `env` property
 
 `TerraformCLI` is the only task. Set `commands` to an ordered list of Terraform CLI arguments (e.g., `["terraform init", "terraform plan", "terraform apply -auto-approve"]`). Configuration files must be present in the working directory — use a preceding `Clone` task or [namespace files](https://kestra.io/docs/concepts/namespace-files) to make them available. On Kestra 2.1 and later, `durable: true` (beta) passes the keys a command printed as `::{"checkpoints": {...}}::` to the next attempt as `CHECKPOINTS_<KEY>` environment variables, so commands can skip the steps already done.
 
-After the commands succeed, every Terraform output is available as `{{ outputs.<task_id>.outputs.<output_name> }}` with lists and maps kept typed, and sensitive outputs are replaced by `(sensitive value)`. Outputs are not read when the commands use `-chdir` (use `cd` instead) or when a custom `interpreter` is set. Reading them loads the state once more, from the remote backend when one is configured.
+With `fetchOutputs: true`, every Terraform output is available after the commands succeed as `{{ outputs.<task_id>.outputs.<output_name> }}` with lists and maps kept typed, and sensitive outputs are replaced by `(sensitive value)`. Outputs are not read when the commands use `-chdir` (use `cd` instead), and need a POSIX shell `interpreter`. Reading them loads the state once more, from the remote backend when one is configured.
 
 Only outputs Terraform marks sensitive are redacted. Declare a variable fed from `secret()` with `sensitive = true`, or mark the output `sensitive`, so its value is not stored in clear in the task outputs.
 

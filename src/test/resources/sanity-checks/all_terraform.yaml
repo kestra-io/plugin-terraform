@@ -4,6 +4,7 @@ namespace: sanitychecks.plugin-terraform
 tasks:
   - id: terraform
     type: io.kestra.plugin.terraform.cli.TerraformCLI
+    fetchOutputs: true
     beforeCommands:
       - terraform init -input=false
     inputFiles:
